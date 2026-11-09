@@ -24,11 +24,15 @@ public enum Log {
         appendToFile(line)
     }
 
-    /// `~/Library/Logs/Murmur/murmur.log`
+    /// `~/Library/Logs/Murmur/murmur.log` for the app; the command-line tool
+    /// writes `murmur-cli.log` beside it. They used to share one file, and a
+    /// self-test run then read as things the app had done — a Settings window
+    /// "opened" that the user never opened sent one diagnosis the wrong way.
     public static var fileURL: URL {
         let dir = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Logs/Murmur")
-        return dir.appendingPathComponent("murmur.log")
+        let name = ProcessInfo.processInfo.processName == "murmur-cli" ? "murmur-cli.log" : "murmur.log"
+        return dir.appendingPathComponent(name)
     }
 
     private static let fileQueue = DispatchQueue(label: "com.torimi.murmur.log")

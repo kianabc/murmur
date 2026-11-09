@@ -924,6 +924,62 @@ case "bluetooth-selftest":
     print(btFails == 0 ? "Bluetooth headsets get time to connect" : "\(btFails) Bluetooth cases FAILED")
     if btFails > 0 { exit(1) }
 
+case "hudvisible-selftest":
+    // The popup that AppKit calls visible while the window server says it's not
+    // on screen. Faked here via the check; the real panel is built and shown.
+    var hvFails = 0
+    func hv(_ ok: Bool, _ what: String) {
+        if ok { print("  ok  \(what)") } else { hvFails += 1; print("FAIL  \(what)") }
+    }
+    func spinH(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+    final class IdleEngine: DictationEngine {
+        var onPartial: ((String) -> Void)?
+        var onLevel: ((Float) -> Void)?
+        func beginCapture() throws {}
+        func cancelCapture() {}
+        func finishCapture() async throws -> String { "" }
+    }
+    final class NoSink2: TextSink { func insert(_ text: String) throws -> InsertOutcome { .typed } }
+    let hvController = DictationController(engine: IdleEngine(), sink: NoSink2(), hotkeys: HotkeyMonitor(hotkey: .rightOption))
+    let hvHUD = DictationHUD(controller: hvController)
+
+    // 1. Healthy: shown, really on screen, left alone.
+    hvController.startManual(); spinH(0.6)
+    let healthy = hvHUD.panelNumber
+    hv(healthy != nil && DictationHUD.windowServerShows(healthy!), "a normal popup really is on screen (window server)")
+    hvController.cancelManual(); spinH(0.6)
+    hv(hvHUD.panelNumber == healthy, "…and is kept for next time")
+
+    // 2. The window server says it isn't there: replaced with a fresh panel.
+    var checks: [Int] = []
+    hvHUD.isOnScreen = { n in checks.append(n); return n != healthy }
+    hvController.startManual(); spinH(0.9)
+    let replaced = hvHUD.panelNumber
+    hv(replaced != nil && replaced != healthy, "a popup that isn't on screen is replaced (\(healthy ?? -1) → \(replaced ?? -1))")
+    hv(replaced.map { DictationHUD.windowServerShows($0) } ?? false, "…and the replacement really is on screen")
+    hv(checks.count == 2, "…checked once, then the replacement checked once — no loop (\(checks.count) checks)")
+    hvController.cancelManual(); spinH(0.6)
+
+    // 3. A replacement that also fails is logged, not rebuilt forever.
+    checks = []
+    hvHUD.isOnScreen = { n in checks.append(n); return false }
+    hvController.startManual(); spinH(1.2)
+    hv(checks.count == 2, "if the replacement fails too, it stops after one retry (\(checks.count) checks)")
+    hvController.cancelManual(); spinH(0.6)
+
+    // 4. Monitors changed: the next dictation gets a fresh panel.
+    hvHUD.isOnScreen = { DictationHUD.windowServerShows($0) }
+    let beforeChange = hvHUD.panelNumber
+    hvHUD.simulateDisplayChange()
+    hv(hvHUD.panelNumber == nil, "a monitor change retires the idle panel")
+    hvController.startManual(); spinH(0.6)
+    hv(hvHUD.panelNumber != nil && hvHUD.panelNumber != beforeChange, "…and the next dictation builds a new one")
+    hv(hvHUD.panelNumber.map { DictationHUD.windowServerShows($0) } ?? false, "…which is on screen")
+    hvController.cancelManual(); spinH(0.3)
+
+    print(hvFails == 0 ? "hudvisible: all pass" : "hudvisible: \(hvFails) failed")
+    if hvFails > 0 { exit(1) }
+
 case "tick-selftest":
     // The listening tick: once per dictation, and on a headset only once it
     // can actually hear — not at the press, when AirPods are still silent.

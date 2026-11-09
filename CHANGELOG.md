@@ -3,6 +3,14 @@
 All notable changes are recorded here. Versions follow [semantic versioning](https://semver.org):
 `MAJOR.MINOR.PATCH` — patch for fixes, minor for features, major for breaking changes.
 
+## Unreleased
+
+### Fixed
+- **The listening popup going missing until a restart.** Murmur believed the
+  popup was showing while macOS had it off screen. It now asks macOS directly a
+  moment after showing it, and replaces it if it isn't really there. It also
+  starts fresh after monitors are plugged in or out, or the Mac wakes.
+
 ## [1.13.3] — 2026-11-06
 
 ### Added

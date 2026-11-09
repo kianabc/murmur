@@ -24,8 +24,17 @@ public final class DictationHUD {
 
     private weak var controller: DictationController?
 
+    /// Whether a window really reached the screen. Replaceable so the rebuild
+    /// can be tested without breaking a real window.
+    public var isOnScreen: (Int) -> Bool = { DictationHUD.windowServerShows($0) }
+    /// For tests: the current panel's window number, if there is one.
+    public var panelNumber: Int? { panel?.windowNumber }
+    /// For tests: what a monitor change does.
+    public func simulateDisplayChange() { retirePanel(because: "displays changed (simulated)") }
+
     public init(controller: DictationController) {
         self.controller = controller
+        watchForDisplayChanges()
         controller.$state
             .receive(on: RunLoop.main)
             .sink { [weak self] state in self?.apply(state, anchor: controller.anchor) }
@@ -119,9 +128,76 @@ public final class DictationHUD {
         if !wasVisible, let shown = self.panel {
             Log.echo(
                 "hud: shown at \(Int(shown.frame.origin.x)),\(Int(shown.frame.origin.y))"
-                + " visible=\(shown.isVisible) onScreen=\(shown.occlusionState.contains(.visible))"
+                + " visible=\(shown.isVisible)"
             )
+            // `isVisible` only says the panel was ordered in, and occlusion
+            // state lags — both said "showing" while nothing was on screen.
+            // The window server is the authority; ask it once things settle.
+            verifyOnScreen(anchor: anchor, rebuildIfMissing: true)
         }
+    }
+
+    /// Asks the window server, a beat after showing, whether the panel really
+    /// reached the screen. Measured on a real session: AppKit said visible for
+    /// every dictation while the window server said off screen, in Claude and
+    /// Chrome alike, until the app was relaunched — and a brand-new panel from
+    /// another process showed fine at the same moment. So a panel that isn't
+    /// there is replaced, once, and the result written down either way.
+    private func verifyOnScreen(anchor: CaretLocator.Anchor?, rebuildIfMissing: Bool) {
+        guard let number = panel?.windowNumber else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self, let panel = self.panel, panel.isVisible,
+                  panel.windowNumber == number else { return }
+            if self.isOnScreen(number) {
+                if !rebuildIfMissing { Log.echo("hud: rebuilt panel is on screen") }
+                return
+            }
+            let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
+            Log.echo("hud: NOT on screen per the window server (front app \(front), \(Self.describeScreens()))")
+            guard rebuildIfMissing else {
+                Log.echo("hud: rebuilt panel isn't on screen either")
+                return
+            }
+            panel.orderOut(nil)
+            let fresh = self.makePanel()
+            self.panel = fresh
+            self.position(fresh, at: self.controller?.anchor ?? anchor ?? CaretLocator.immediateAnchor())
+            fresh.orderFrontRegardless()
+            self.verifyOnScreen(anchor: anchor, rebuildIfMissing: false)
+        }
+    }
+
+    static func describeScreens() -> String {
+        let screens = NSScreen.screens
+        let sizes = screens.map { "\(Int($0.frame.width))x\(Int($0.frame.height))" }.joined(separator: ", ")
+        return "\(screens.count) screen\(screens.count == 1 ? "" : "s"): \(sizes)"
+    }
+
+    /// Monitors plugged in or out, and waking from sleep, are when a long-lived
+    /// panel is most likely to be left attached to something that's gone. Start
+    /// the next dictation with a fresh one, and note it in the log.
+    private func watchForDisplayChanges() {
+        NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.retirePanel(because: "displays changed — \(Self.describeScreens())") }
+            .store(in: &cancellables)
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.retirePanel(because: "woke from sleep") }
+            .store(in: &cancellables)
+    }
+
+    private func retirePanel(because reason: String) {
+        Log.echo("hud: \(reason)")
+        guard let panel, !panel.isVisible else { return }
+        panel.orderOut(nil)
+        self.panel = nil
+    }
+
+    /// What the window server says, as opposed to what AppKit believes.
+    public static func windowServerShows(_ number: Int) -> Bool {
+        let info = CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(number)) as? [[String: Any]]
+        return (info?.first?[kCGWindowIsOnscreen as String] as? Bool) ?? false
     }
 
     private func hide() {
