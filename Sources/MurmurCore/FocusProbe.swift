@@ -82,6 +82,66 @@ public enum FocusProbe {
 
     public static func current() -> EditableFocus { probe().focus }
 
+    // MARK: - Waking Electron's accessibility tree
+
+    /// Electron and Chromium apps don't build their accessibility tree until an
+    /// assistive app asks for it. Until then the focused element of a perfectly
+    /// good text box reads as an AXGroup or as nothing at all, and the paste was
+    /// diverted to the clipboard with "Couldn't type that". On a Mac that already
+    /// runs another accessibility tool the tree is on and none of this shows, so
+    /// it only appeared on fresh machines.
+    ///
+    /// `AXManualAccessibility` is Electron's documented switch for exactly this.
+    /// Apps that don't know it return an error, which is ignored.
+    private static let manualAccessibility = "AXManualAccessibility" as CFString
+
+    /// How long after first waking an app its refusals are not believed. The
+    /// tree is built asynchronously; a reading taken before it exists describes
+    /// the empty tree, not the field the user is looking at.
+    public static let wakeGrace: TimeInterval = 3
+
+    private static let wakeLock = NSLock()
+    nonisolated(unsafe) private static var wokenAt: [pid_t: Date] = [:]
+
+    /// Asks the app to build its accessibility tree. Cheap after the first call
+    /// for a given process: the switch stays on for the life of the process.
+    public static func wakeAccessibility(pid: pid_t, now: Date = Date()) {
+        guard pid > 0, pid != ProcessInfo.processInfo.processIdentifier, AXIsProcessTrusted() else { return }
+        wakeLock.lock()
+        let already = wokenAt[pid] != nil
+        if !already { wokenAt[pid] = now }
+        wakeLock.unlock()
+        if already { return }
+
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, messagingTimeout)
+        let status = AXUIElementSetAttributeValue(app, manualAccessibility, kCFBooleanTrue)
+        if status == .success {
+            let name = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "pid \(pid)"
+            Log.echo("focus: switched on accessibility for \(name)")
+        }
+    }
+
+    /// Wakes whatever is in front.
+    public static func wakeFrontmost() {
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
+        wakeAccessibility(pid: pid)
+    }
+
+    /// Whether `pid` was first woken so recently that its tree may not exist yet.
+    static func isWarmingUp(pid: pid_t, now: Date = Date()) -> Bool {
+        wakeLock.lock(); defer { wakeLock.unlock() }
+        guard let at = wokenAt[pid] else { return false }
+        return now.timeIntervalSince(at) < wakeGrace
+    }
+
+    /// A refusal from an app whose tree is still being built is not evidence:
+    /// it becomes `unknown`, and unknown pastes. Pure, so it can be tested.
+    public static func discountingWarmUp(_ focus: EditableFocus, warmingUp: Bool) -> EditableFocus {
+        guard warmingUp, focus.isRefusal else { return focus }
+        return .unknown
+    }
+
     /// Verdict and diagnostics from a single pass. They used to be two calls,
     /// which meant paying for every accessibility round trip twice on the path
     /// that opens the recorder.
@@ -89,6 +149,13 @@ public enum FocusProbe {
         guard AXIsProcessTrusted() else {
             return FocusReading(focus: .unknown, description: "accessibility not granted")
         }
+
+        // Ask Electron apps to build their tree, in case nothing has yet. When
+        // this is the first time, the answer below may describe the empty tree,
+        // so a refusal from it is discounted.
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+        wakeAccessibility(pid: frontPID)
+        let warmingUp = isWarmingUp(pid: frontPID)
 
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, messagingTimeout)
@@ -111,8 +178,8 @@ public enum FocusProbe {
             // paste to the clipboard. Silence is `unknown`, and unknown pastes.
             if status == .noValue {
                 return FocusReading(
-                    focus: .notEditable(role: "nothing focused"),
-                    description: "app=\(app) nothing focused"
+                    focus: discountingWarmUp(.notEditable(role: "nothing focused"), warmingUp: warmingUp),
+                    description: "app=\(app) nothing focused\(warmingUp ? " (tree warming up)" : "")"
                 )
             }
             return FocusReading(
@@ -128,9 +195,10 @@ public enum FocusProbe {
         let settable = isSettable(focused, kAXValueAttribute)
         let app = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
         let described = "app=\(app) role=\(role) subrole=\(subrole) selectedTextRange=\(range) valueSettable=\(settable)"
+            + (warmingUp ? " (tree warming up)" : "")
 
         return FocusReading(
-            focus: classify(role: role, valueSettable: settable),
+            focus: discountingWarmUp(classify(role: role, valueSettable: settable), warmingUp: warmingUp),
             description: described,
             isPasswordField: isPasswordField(role: role, subrole: subrole)
         )

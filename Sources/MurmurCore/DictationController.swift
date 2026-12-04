@@ -231,6 +231,10 @@ public final class DictationController: ObservableObject {
             return
         }
 
+        // Electron apps build their accessibility tree only when asked. Asking
+        // now, while the user talks, means it exists by the time we paste.
+        FocusProbe.wakeFrontmost()
+
         // Refuse only when the field itself is a password field. This used to
         // refuse whenever macOS's secure-input switch was on — but that switch is
         // system-wide, apps leave it on by mistake, and the user was blocked in a

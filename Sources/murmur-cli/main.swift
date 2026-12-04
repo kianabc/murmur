@@ -1666,6 +1666,17 @@ case "focus-selftest":
     // on the strength of a settable value.
     classify("AXMysteryEditor", true, .editable, "a custom editor")
 
+    // An Electron app whose accessibility tree was only just switched on
+    // describes its empty tree: a refusal from it must not divert the paste.
+    check("a refusal while warming up becomes unknown",
+          FocusProbe.discountingWarmUp(.notEditable(role: "AXGroup"), warmingUp: true) == .unknown)
+    check("nothing focused while warming up becomes unknown",
+          FocusProbe.discountingWarmUp(.notEditable(role: "nothing focused"), warmingUp: true) == .unknown)
+    check("a refusal after warm-up still stands",
+          FocusProbe.discountingWarmUp(.notEditable(role: "AXGroup"), warmingUp: false) == .notEditable(role: "AXGroup"))
+    check("editable is untouched while warming up",
+          FocusProbe.discountingWarmUp(.editable, warmingUp: true) == .editable)
+
     check("only an explicit refusal blocks", EditableFocus.unknown.allowsDictation
           && EditableFocus.editable.allowsDictation
           && !EditableFocus.notEditable(role: "AXGroup").allowsDictation)

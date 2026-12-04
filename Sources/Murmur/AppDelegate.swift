@@ -86,6 +86,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Diagnostics.importSystemReports()
         LaunchAtLogin.applyDefaultIfUndecided()
 
+        // Electron apps (Claude, Slack, VS Code, ...) hide their text fields from
+        // accessibility until asked. Ask as each one comes to the front, so the
+        // answer is ready long before the hotkey.
+        FocusProbe.wakeFrontmost()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            FocusProbe.wakeAccessibility(pid: app.processIdentifier)
+        }
+
         // Two menu bar icons means two copies are running — easy to end up with
         // when relaunching during development, and confusing because only one of
         // them owns the hotkey.

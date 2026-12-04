@@ -3,9 +3,14 @@
 All notable changes are recorded here. Versions follow [semantic versioning](https://semver.org):
 `MAJOR.MINOR.PATCH` — patch for fixes, minor for features, major for breaking changes.
 
-## Unreleased
+## [1.13.4] — 2026-12-03
 
 ### Fixed
+- **"Couldn't type that" in Claude, Slack and other Electron apps on a new Mac.**
+  These apps hide their text boxes from Murmur until something asks them not
+  to, so the text went to the clipboard instead of being pasted. Murmur now asks
+  each app as it comes to the front, and doesn't trust an app's "no text field"
+  in the first few seconds after asking.
 - **The listening popup going missing until a restart.** Murmur believed the
   popup was showing while macOS had it off screen. It now asks macOS directly a
   moment after showing it, and replaces it if it isn't really there. It also
