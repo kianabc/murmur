@@ -1677,12 +1677,46 @@ case "focus-selftest":
     check("editable is untouched while warming up",
           FocusProbe.discountingWarmUp(.editable, warmingUp: true) == .editable)
 
+    // Chrome ignores Electron's switch and is woken its own way; Electron apps
+    // and native apps must not be mistaken for it.
+    check("Chrome is a Chromium browser",
+          FocusProbe.isChromiumBrowser(bundleID: "com.google.Chrome", frameworks: []))
+    check("an unlisted Chromium browser is recognised by its framework",
+          FocusProbe.isChromiumBrowser(bundleID: "com.example.newbrowser",
+                                       frameworks: ["Example Browser Framework.framework"]))
+    check("an Electron app is not a Chromium browser",
+          !FocusProbe.isChromiumBrowser(bundleID: "com.anthropic.claudefordesktop",
+                                        frameworks: ["Electron Framework.framework", "Squirrel.framework"]))
+    check("Safari is not a Chromium browser",
+          !FocusProbe.isChromiumBrowser(bundleID: "com.apple.Safari", frameworks: []))
+
     check("only an explicit refusal blocks", EditableFocus.unknown.allowsDictation
           && EditableFocus.editable.allowsDictation
           && !EditableFocus.notEditable(role: "AXGroup").allowsDictation)
 
     print(focusFailures == 0 ? "all focus gate cases pass" : "\(focusFailures) focus gate cases FAILED")
     if focusFailures > 0 { exit(1) }
+
+case "chromewake-live":
+    // Wakes a running Chromium browser with the app's own code, then reads its
+    // focused element. Point it at a throwaway Chrome with a text box focused.
+    guard CommandLine.arguments.count > 2, let pid = pid_t(CommandLine.arguments[2]) else {
+        print("usage: murmur-cli chromewake-live <pid>"); exit(2)
+    }
+    func focusedRole() -> String {
+        var ref: CFTypeRef?
+        let st = AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute as CFString, &ref)
+        guard st == .success, let el = ref else { return "nothing focused (\(st.rawValue))" }
+        var role: CFTypeRef?
+        AXUIElementCopyAttributeValue(el as! AXUIElement, kAXRoleAttribute as CFString, &role)
+        return role as? String ?? "?"
+    }
+    print("before wake: \(focusedRole())")
+    FocusProbe.wakeAccessibility(pid: pid)
+    for t in [1, 2, 3, 5, 8] {
+        Thread.sleep(forTimeInterval: t == 1 ? 1 : (t == 5 ? 2 : (t == 8 ? 3 : 1)))
+        print("t+\(t)s: \(focusedRole())")
+    }
 
 case "shortphrase-selftest":
     var shortFailures = 0

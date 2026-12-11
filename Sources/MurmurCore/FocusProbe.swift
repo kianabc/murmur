@@ -92,7 +92,8 @@ public enum FocusProbe {
     /// it only appeared on fresh machines.
     ///
     /// `AXManualAccessibility` is Electron's documented switch for exactly this.
-    /// Apps that don't know it return an error, which is ignored.
+    /// Apps that don't know it return an error; Chromium browsers are then woken
+    /// their own way, below, and everything else is left alone.
     private static let manualAccessibility = "AXManualAccessibility" as CFString
 
     /// How long after first waking an app its refusals are not believed. The
@@ -116,10 +117,67 @@ public enum FocusProbe {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, messagingTimeout)
         let status = AXUIElementSetAttributeValue(app, manualAccessibility, kCFBooleanTrue)
+        let running = NSRunningApplication(processIdentifier: pid)
+        let name = running?.localizedName ?? "pid \(pid)"
         if status == .success {
-            let name = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "pid \(pid)"
             Log.echo("focus: switched on accessibility for \(name)")
+        } else if isChromiumBrowser(running) {
+            wakeChromium(app, name: name)
         }
+    }
+
+    // MARK: - Waking Chrome and other Chromium browsers
+
+    /// Chrome ignores Electron's switch. What wakes it is `AXEnhancedUserInterface`,
+    /// the attribute VoiceOver sets; it is the same thing as ticking "Native
+    /// accessibility API support" in chrome://accessibility. Measured on Chrome
+    /// 158 with a fresh profile:
+    ///
+    /// - asleep, a focused text box reads as "nothing focused";
+    /// - about two seconds after the attribute is set it reads as AXTextField;
+    /// - clearing the attribute puts Chrome back to sleep, so it is left set;
+    /// - Chrome remembers being awake across quit and relaunch, so in practice
+    ///   this happens once per Chrome profile.
+    ///
+    /// The call returns an error even when it works, so its result is ignored.
+    /// A Chrome that already answers with a focused element is awake and left
+    /// alone, which is the usual case on a Mac that has run Murmur before.
+    private static let enhancedUserInterface = "AXEnhancedUserInterface" as CFString
+
+    private static func wakeChromium(_ app: AXUIElement, name: String) {
+        var focused: CFTypeRef?
+        if AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focused) == .success {
+            return
+        }
+        _ = AXUIElementSetAttributeValue(app, enhancedUserInterface, kCFBooleanTrue)
+        Log.echo("focus: switched on accessibility for \(name) (Chromium)")
+    }
+
+    /// Browsers built on Chromium. Electron apps answer the Electron switch and
+    /// never get here.
+    static let chromiumBundleIDs: Set<String> = [
+        "com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.dev",
+        "com.google.Chrome.canary", "org.chromium.Chromium", "com.brave.Browser",
+        "com.brave.Browser.beta", "com.brave.Browser.nightly", "com.microsoft.edgemac",
+        "com.microsoft.edgemac.Beta", "com.microsoft.edgemac.Dev", "com.microsoft.edgemac.Canary",
+        "company.thebrowser.Browser", "company.thebrowser.dia", "com.vivaldi.Vivaldi",
+        "com.operasoftware.Opera", "com.operasoftware.OperaGX", "ai.perplexity.comet",
+    ]
+
+    /// By bundle id, or else by the shape every Chromium browser shares: a
+    /// "<Name> Framework.framework" holding Chromium, other than Electron's.
+    public static func isChromiumBrowser(bundleID: String?, frameworks: [String]) -> Bool {
+        if let id = bundleID, chromiumBundleIDs.contains(id) { return true }
+        return frameworks.contains { $0.hasSuffix(" Framework.framework") && $0 != "Electron Framework.framework" }
+    }
+
+    static func isChromiumBrowser(_ app: NSRunningApplication?) -> Bool {
+        guard let app else { return false }
+        var frameworks: [String] = []
+        if let url = app.bundleURL?.appendingPathComponent("Contents/Frameworks") {
+            frameworks = (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []
+        }
+        return isChromiumBrowser(bundleID: app.bundleIdentifier, frameworks: frameworks)
     }
 
     /// Wakes whatever is in front.

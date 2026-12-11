@@ -3,6 +3,14 @@
 All notable changes are recorded here. Versions follow [semantic versioning](https://semver.org):
 `MAJOR.MINOR.PATCH` — patch for fixes, minor for features, major for breaking changes.
 
+## [Unreleased]
+
+### Fixed
+- **"Couldn't type that" in Chrome on a new Mac.** Chrome hides its text boxes
+  from Murmur until something asks it not to. Murmur now asks Chrome, Brave,
+  Edge, Arc and other Chrome-based browsers the first time it's needed, so you
+  no longer have to switch it on in chrome://accessibility.
+
 ## [1.13.4] — 2026-12-03
 
 ### Fixed
