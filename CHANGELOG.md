@@ -3,7 +3,7 @@
 All notable changes are recorded here. Versions follow [semantic versioning](https://semver.org):
 `MAJOR.MINOR.PATCH` — patch for fixes, minor for features, major for breaking changes.
 
-## [Unreleased]
+## [1.13.5] — 2026-12-10
 
 ### Fixed
 - **"Couldn't type that" in Chrome on a new Mac.** Chrome hides its text boxes
