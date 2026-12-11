@@ -3,6 +3,12 @@
 All notable changes are recorded here. Versions follow [semantic versioning](https://semver.org):
 `MAJOR.MINOR.PATCH` — patch for fixes, minor for features, major for breaking changes.
 
+## [Unreleased]
+
+### Changed
+- **Murmur checks for updates daily by default**, instead of weekly. If you
+  already chose weekly in Settings → About, that choice stays.
+
 ## [1.13.5] — 2026-12-10
 
 ### Fixed

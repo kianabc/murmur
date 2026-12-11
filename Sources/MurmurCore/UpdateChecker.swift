@@ -157,7 +157,7 @@ public enum UpdateFrequency: String, CaseIterable, Sendable {
     case daily
     case weekly
 
-    public static let `default`: UpdateFrequency = .weekly
+    public static let `default`: UpdateFrequency = .daily
 
     public var displayName: String {
         switch self {
