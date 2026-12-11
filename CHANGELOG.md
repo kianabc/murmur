@@ -9,6 +9,10 @@ All notable changes are recorded here. Versions follow [semantic versioning](htt
 - **Murmur checks for updates daily by default**, instead of weekly. If you
   already chose weekly in Settings → About, that choice stays.
 
+### Fixed
+- **Settings tabs jammed against the title bar.** They now have a little room
+  above them.
+
 ## [1.13.5] — 2026-12-10
 
 ### Fixed

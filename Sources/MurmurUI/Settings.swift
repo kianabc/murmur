@@ -360,6 +360,10 @@ struct SettingsView: View {
                 .tag(SettingsTab.about)
         }
         .frame(width: 540, height: 580)
+        // The tab picker straddles the top edge of the tab content, and that
+        // edge is the bottom of the title bar, so the tabs sat jammed against
+        // it. A little space above gives them room.
+        .padding(.top, 14)
     }
 }
 
