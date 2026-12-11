@@ -3,6 +3,12 @@
 All notable changes are recorded here. Versions follow [semantic versioning](https://semver.org):
 `MAJOR.MINOR.PATCH` — patch for fixes, minor for features, major for breaking changes.
 
+## [Unreleased]
+
+### Added
+- **Check for Updates… in the menu bar menu**, under Settings. When a newer
+  version is found it becomes "Update to x.y.z…" with a "New" badge.
+
 ## [1.13.6] — 2026-12-10
 
 ### Changed

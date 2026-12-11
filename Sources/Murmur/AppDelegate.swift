@@ -248,6 +248,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menuBar = MenuBarController(controller: controller)
         menuBar.onInstallUpdate = { [weak self] update in self?.offerUpdate(update) }
         menuBar.onFixWord = { [weak self] in self?.fixAWord() }
+        menuBar.onCheckForUpdates = { [weak self] in self?.checkForUpdatesNow() }
         settings?.onInstallUpdate = { [weak self] update in self?.offerUpdate(update) }
         settings?.onShowTour = { [weak self] in self?.showTour() }
         settings?.onMicrophoneChange = { [weak self] in
@@ -410,6 +411,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } catch {
                 Log.echo("update check failed: \(error.localizedDescription)")
             }
+        }
+    }
+
+    /// Check for Updates… from the menu. Asked for, so the answer is shown
+    /// either way: the offer if there is one, otherwise a short alert.
+    @MainActor
+    private func checkForUpdatesNow() {
+        guard !menuBar.isCheckingForUpdates, !isInstallingUpdate else { return }
+        menuBar.isCheckingForUpdates = true
+        Log.echo("update check: asked from the menu")
+        Task { @MainActor in
+            let checker = UpdateChecker()
+            let alert = NSAlert()
+            do {
+                let found = try await checker.check()
+                UpdatePreference.lastChecked = Date()
+                menuBar.isCheckingForUpdates = false
+                if let update = found {
+                    Log.echo("update available: \(update.version)")
+                    menuBar.availableUpdate = update
+                    offerUpdate(update)
+                    return
+                }
+                Log.echo("update check: up to date")
+                alert.messageText = "You're up to date"
+                alert.informativeText = "Murmur \(AppVersion.current) is the newest version."
+            } catch {
+                menuBar.isCheckingForUpdates = false
+                Log.echo("update check failed: \(error.localizedDescription)")
+                alert.alertStyle = .warning
+                alert.messageText = "Couldn't check for updates"
+                alert.informativeText = error.localizedDescription
+            }
+            alert.addButton(withTitle: "OK")
+            NSApp.activate()
+            alert.runModal()
         }
     }
 

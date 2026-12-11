@@ -14,10 +14,12 @@ public final class MenuBarController {
 
     public var onShowSettings: (() -> Void)?
     public var onInstallUpdate: ((AvailableUpdate) -> Void)?
+    public var onCheckForUpdates: (() -> Void)?
     public var onFixWord: (() -> Void)?
 
     public var availableUpdate: AvailableUpdate? { didSet { rebuildMenu() } }
     public var isInstallingUpdate = false { didSet { rebuildMenu() } }
+    public var isCheckingForUpdates = false { didSet { rebuildMenu() } }
 
     public init(controller: DictationController) {
         self.controller = controller
@@ -155,25 +157,10 @@ public final class MenuBarController {
 
         menu.addItem(.separator())
 
-        if isInstallingUpdate {
-            let item = NSMenuItem(title: "Updating…", action: nil, keyEquivalent: "")
-            item.isEnabled = false
-            menu.addItem(item)
-            menu.addItem(.separator())
-        } else if let update = availableUpdate {
-            let item = NSMenuItem(
-                title: "Update to \(update.version)…",
-                action: #selector(installUpdate),
-                keyEquivalent: ""
-            )
-            item.target = self
-            menu.addItem(item)
-            menu.addItem(.separator())
-        }
-
         let fix = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
         fix.target = self
         menu.addItem(fix)
+        menu.addItem(updateItem())
         menu.addItem(.separator())
 
         let quit = NSMenuItem(title: "Quit Murmur", action: #selector(quit), keyEquivalent: "q")
@@ -181,6 +168,35 @@ public final class MenuBarController {
         menu.addItem(quit)
 
         statusItem.menu = menu
+    }
+
+    /// Sits between Settings and Quit. Says "Check for Updates…" until a newer
+    /// version is known, then offers it by name with a "New" badge, so an
+    /// update found by the daily check is visible without opening Settings.
+    private func updateItem() -> NSMenuItem {
+        if isInstallingUpdate {
+            let item = NSMenuItem(title: "Updating…", action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            return item
+        }
+        if let update = availableUpdate {
+            let item = NSMenuItem(
+                title: "Update to \(update.version)…",
+                action: #selector(installUpdate),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.badge = NSMenuItemBadge(string: "New")
+            return item
+        }
+        if isCheckingForUpdates {
+            let item = NSMenuItem(title: "Checking for Updates…", action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            return item
+        }
+        let item = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        item.target = self
+        return item
     }
 
     private func statusRow() -> NSMenuItem {
@@ -215,6 +231,11 @@ public final class MenuBarController {
         guard let update = availableUpdate else { return }
         onInstallUpdate?(update)
     }
+
+    @objc private func checkForUpdates() { onCheckForUpdates?() }
+
+    /// The menu as it would open now. For rendering it in pictures.
+    public var menuForTesting: NSMenu? { statusItem.menu }
 
     @objc private func showSettings() {
         onShowSettings?()

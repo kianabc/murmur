@@ -30,6 +30,13 @@ public struct AvailableUpdate: Sendable {
     public let pageURL: URL
     /// Direct link to the .dmg, when the release has one.
     public let downloadURL: URL?
+
+    public init(version: SemanticVersion, releaseNotes: String, pageURL: URL, downloadURL: URL?) {
+        self.version = version
+        self.releaseNotes = releaseNotes
+        self.pageURL = pageURL
+        self.downloadURL = downloadURL
+    }
 }
 
 /// Checks GitHub Releases for a newer version.

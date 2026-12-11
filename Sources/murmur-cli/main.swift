@@ -438,6 +438,35 @@ case "render-ui":
     }
     try? FileManager.default.removeItem(at: scratchDB)
 
+    // The menu bar menu: with nothing known, then with an update found.
+    let menuController = DictationController(engine: SilentEngine(), sink: DropSink(),
+                                             hotkeys: HotkeyMonitor(hotkey: .rightOption))
+    let menuBarUI = MenuBarController(controller: menuController)
+    func captureMenu(_ name: String) {
+        guard let menu = menuBarUI.menuForTesting else { return }
+        let me = ProcessInfo.processInfo.processIdentifier
+        let timer = Timer(timeInterval: 0.6, repeats: false) { _ in
+            let infos = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+            let mine = infos.filter { ($0[kCGWindowOwnerPID as String] as? Int32) == me
+                && (($0[kCGWindowLayer as String] as? Int) ?? 0) > 0 }
+            if let number = mine.first?[kCGWindowNumber as String] as? Int {
+                let shot = Process()
+                shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                shot.arguments = ["-x", "-o", "-l", "\(number)", outDir.appendingPathComponent(name).path]
+                try? shot.run(); shot.waitUntilExit()
+                print("saved \(name)")
+            }
+            menu.cancelTracking()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        menu.popUp(positioning: nil, at: NSPoint(x: 400, y: 800), in: nil)
+    }
+    captureMenu("menu-check.png")
+    menuBarUI.availableUpdate = AvailableUpdate(
+        version: SemanticVersion("1.13.7")!, releaseNotes: "",
+        pageURL: URL(string: "https://github.com/kianabc/murmur/releases")!, downloadURL: nil)
+    captureMenu("menu-update.png")
+
 case "render-offer":
     // Lays out the real update alert for someone on <version> and saves a
     // picture of it, so the formatting can be checked without installing.
